@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>두더지 잡기 게임</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js (사운드 효과 라이브러리) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <style>
+        body {
+            /* 모바일 스크롤 및 더블탭 확대 방지 */
+            touch-action: manipulation;
+            overflow: hidden;
+            font-family: 'Inter', 'Noto Sans KR', sans-serif;
+            background-color: #8B4513; /* 흙 배경색 */
+            background-image: radial-gradient(#A0522D 15%, transparent 16%), radial-gradient(#A0522D 15%, transparent 16%);
+            background-size: 60px 60px;
+            background-position: 0 0, 30px 30px;
+        }
+
+        #game-board {
+            /* 3x3 그리드 레이아웃 설정 */
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            width: 100%;
+            max-width: 500px;
+            aspect-ratio: 1 / 1; /* 정사각형 유지 */
+            margin: 0 auto;
+            padding: 15px;
+        }
+
+        .hole {
+            background-color: #3e1f0b;
+            border-radius: 50%;
+            position: relative;
+            overflow: hidden;
+            box-shadow: inset 0 15px 25px rgba(0,0,0,0.8), 0 5px 0 #5c2f12;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end; /* 두더지가 밑에서 올라오도록 */
+        }
+
+        .mole-wrapper {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+            position: absolute;
+            bottom: -100%; /* 초기 위치: 구멍 아래로 숨김 */
+            transition: bottom 0.15s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            user-select: none;
+            cursor: pointer;
+            filter: drop-shadow(0px 5px 2px rgba(0,0,0,0.5));
+        }
+
+        .mole {
+            font-size: 4rem; /* 모바일 크기 */
+            line-height: 1;
+            padding-bottom: 10%;
+        }
+
+        /* 미디어 쿼리: 화면이 커지면 두더지도 커짐 */
+        @media (min-width: 500px) { .mole { font-size: 5.5rem; } }
+
+        /* 두더지가 올라온 상태 클래스 */
+        .mole-wrapper.up {
+            bottom: 0%; 
+        }
+
+        .hit-effect {
+            position: absolute;
+            font-size: 2.5rem;
+            font-weight: 900;
+            pointer-events: none;
+            animation: floatUp 0.6s ease-out forwards;
+            z-index: 10;
+            text-shadow: 2px 2px 0 #fff, -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff;
+        }
+
+        @keyframes floatUp {
+            0% { transform: translate(-50%, 0) scale(0.5); opacity: 1; }
+            50% { transform: translate(-50%, -30px) scale(1.2); opacity: 1; }
+            100% { transform: translate(-50%, -50px) scale(1); opacity: 0; }
+        }
+
+        /* 레벨업 팝업 애니메이션 */
+        .level-up-effect {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 4rem;
+            font-weight: 900;
+            color: #FFD700; /* 황금색 */
+            text-shadow: 0 0 20px #FF4500, 4px 4px 0px #000;
+            pointer-events: none;
+            z-index: 100;
+            animation: levelUpAnim 2s ease-out forwards;
+            white-space: nowrap;
+        }
+
+        @keyframes levelUpAnim {
+            0% { transform: translate(-50%, 0%); opacity: 0; scale: 0.5; }
+            15% { transform: translate(-50%, -50%); opacity: 1; scale: 1.2; }
+            30% { transform: translate(-50%, -50%); opacity: 1; scale: 1; }
+            80% { transform: translate(-50%, -50%); opacity: 1; scale: 1; }
+            100% { transform: translate(-50%, -80%); opacity: 0; scale: 0.8; }
+        }
+        
+        .cursor-hammer {
+            /* 귀여운 뿅망치 커서 적용 */
+            cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"><text y="20" font-size="20">🔨</text></svg>'), pointer;
+        }
+
+        /* 클릭(터치) 시 뿅망치 휘두르는 효과 */
+        .cursor-hammer:active {
+            cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" style="transform: rotate(-45deg);"><text y="20" font-size="20">🔨</text></svg>'), pointer;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen m-0 flex flex-col items-center justify-center cursor-hammer">
+
+    <!-- 상단 정보창 (레벨, 시간, 점수) -->
+    <div class="w-full max-w-md px-2 flex justify-between items-center mb-4 z-10 gap-1 sm:gap-2 text-sm sm:text-lg">
+        <div class="bg-white border-4 border-purple-500 rounded-2xl px-2 py-1 sm:px-4 sm:py-2 font-black shadow-lg flex items-center gap-1 sm:gap-2">
+            🏆 Lv.<span id="level" class="text-purple-600 w-4 sm:w-6 text-center">1</span>
+        </div>
+        <div class="bg-white border-4 border-yellow-500 rounded-2xl px-2 py-1 sm:px-4 sm:py-2 font-black shadow-lg flex items-center gap-1 sm:gap-2">
+            ⏱ <span id="time" class="text-red-500 w-6 sm:w-8 text-center">30</span>
+        </div>
+        <div class="bg-white border-4 border-blue-500 rounded-2xl px-2 py-1 sm:px-4 sm:py-2 font-black shadow-lg flex items-center gap-1 sm:gap-2">
+            ⭐ <span id="score" class="text-blue-600 w-8 sm:w-12 text-right">0</span>
+        </div>
+    </div>
+
+    <!-- 게임 보드 (3x3 구멍) -->
+    <div id="game-board">
+        <!-- Javascript로 구멍 9개를 자동 생성합니다 -->
+    </div>
+
+    <!-- 전체 랩퍼 (애니메이션 효과용) -->
+    <div id="effect-container" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+    <!-- 시작 화면 -->
+    <div id="start-screen" class="absolute inset-0 bg-black bg-opacity-60 flex flex-col items-center justify-center z-20 backdrop-blur-sm">
+        <div class="bg-white p-8 rounded-3xl text-center shadow-2xl transform transition-transform hover:scale-105">
+            <h1 class="text-4xl sm:text-5xl font-extrabold text-amber-600 mb-4 tracking-tighter">두더지 잡기!</h1>
+            <p class="text-gray-600 mb-6 font-medium text-lg">
+                빠르게 나타나는 두더지를 터치하세요!<br>
+                점수가 오르면 레벨업! (최대 10레벨)
+            </p>
+            <div class="flex justify-center gap-4 text-xl sm:text-2xl mb-8 font-bold bg-gray-100 p-4 rounded-xl">
+                <div>🐹<br><span class="text-blue-500">+10</span></div>
+                <div>👑<br><span class="text-yellow-600">+30</span></div>
+                <div>💣<br><span class="text-red-500">-10</span></div>
+            </div>
+            <button id="start-btn" class="bg-amber-500 hover:bg-amber-600 text-white font-black py-4 px-10 rounded-full text-2xl shadow-[0_6px_0_#d97706] active:shadow-[0_0px_0_#d97706] active:translate-y-[6px] transition-all">
+                게임 시작!
+            </button>
+        </div>
+    </div>
+
+    <!-- 게임 종료 화면 -->
+    <div id="game-over-screen" class="absolute inset-0 bg-black bg-opacity-70 hidden flex flex-col items-center justify-center z-20 backdrop-blur-sm">
+        <div class="bg-white p-8 rounded-3xl text-center shadow-2xl">
+            <h1 class="text-5xl font-extrabold text-red-500 mb-2">종료!</h1>
+            <p class="text-gray-600 mb-4 text-xl font-bold">정말 대단해요! 👏</p>
+            <div class="bg-gray-100 p-6 rounded-xl mb-8">
+                <div class="text-2xl font-bold mb-2 text-gray-700">도달한 레벨: <span id="final-level" class="text-purple-600 text-3xl">1</span></div>
+                <div class="text-2xl font-bold text-gray-700">최종 점수: <span id="final-score" class="text-blue-600 text-4xl">0</span>점</div>
+            </div>
+            <button id="restart-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-black py-4 px-10 rounded-full text-2xl shadow-[0_6px_0_#2563eb] active:shadow-[0_0px_0_#2563eb] active:translate-y-[6px] transition-all">
+                다시 하기
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const NUM_HOLES = 9;
+        const MAX_LEVEL = 10;
+        const SCORE_PER_LEVEL = 50; // 50점마다 레벨업
+
+        // HTML 요소 참조
+        const board = document.getElementById('game-board');
+        const scoreDisplay = document.getElementById('score');
+        const timeDisplay = document.getElementById('time');
+        const levelDisplay = document.getElementById('level');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const effectContainer = document.getElementById('effect-container');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+
+        // 상태 변수
+        let score = 0;
+        let timeLeft = 30;
+        let level = 1;
+        let isPlaying = false;
+        let countdownTimer;
+        let spawnTimer;
+        let activeMoles = []; // 현재 화면에 올라와 있는 두더지들의 구멍 인덱스
+
+        // 구멍 및 두더지 요소 배열
+        const holes = [];
+
+        // 두더지 종류 설정
+        const MOLE_TYPES = {
+            NORMAL: { type: 'normal', emoji: '🐹', points: 10, color: 'text-blue-500', prob: 0.75 },
+            GOLD:   { type: 'gold',   emoji: '👑', points: 30, color: 'text-yellow-400', prob: 0.10 },
+            BOMB:   { type: 'bomb',   emoji: '💣', points: -10, color: 'text-red-500', prob: 0.15 }
+        };
+
+        // 레벨별 난이도 설정 (초등 저학년 운동신경 고려)
+        const LEVEL_CONFIG = {
+            1:  { maxMoles: 1, stayTime: 1500, spawnRate: 1200 },
+            2:  { maxMoles: 1, stayTime: 1300, spawnRate: 1000 },
+            3:  { maxMoles: 2, stayTime: 1200, spawnRate: 900 },
+            4:  { maxMoles: 2, stayTime: 1100, spawnRate: 850 },
+            5:  { maxMoles: 2, stayTime: 1000, spawnRate: 800 },
+            6:  { maxMoles: 3, stayTime: 900,  spawnRate: 700 },
+            7:  { maxMoles: 3, stayTime: 850,  spawnRate: 650 },
+            8:  { maxMoles: 3, stayTime: 800,  spawnRate: 600 },
+            9:  { maxMoles: 4, stayTime: 750,  spawnRate: 500 },
+            10: { maxMoles: 4, stayTime: 650,  spawnRate: 400 } // 어른도 집중해야 하는 난이도!
+        };
+
+        // 사운드 합성기 생성 (Tone.js)
+        let synth, bombSynth, goldSynth, levelUpSynth;
+
+        function initAudio() {
+            if (synth) return; // 이미 초기화됨
+            
+            // 일반 타격음 (경쾌한 팝 소리)
+            synth = new Tone.Synth({
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+            }).toDestination();
+
+            // 폭탄 터지는 소리 (낮고 둔탁한 소리)
+            bombSynth = new Tone.MembraneSynth({
+                pitchDecay: 0.05, octaves: 2,
+                envelope: { attack: 0.01, decay: 0.4, sustain: 0.01, release: 1.4 }
+            }).toDestination();
+
+            // 황금 두더지 (반짝이는 소리)
+            goldSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.01, decay: 0.2, sustain: 0, release: 0.2 }
+            }).toDestination();
+
+            // 레벨업 팡파레
+            levelUpSynth = new Tone.PolySynth(Tone.Synth).toDestination();
+            levelUpSynth.volume.value = -5;
+        }
+
+        function playSound(type) {
+            if (!isPlaying || Tone.context.state !== 'running') return;
+            
+            switch(type) {
+                case 'normal': synth.triggerAttackRelease("C5", "8n"); break;
+                case 'bomb': bombSynth.triggerAttackRelease("C2", "4n"); break;
+                case 'gold': 
+                    goldSynth.triggerAttackRelease(["E5", "G5", "C6"], "8n"); 
+                    break;
+                case 'levelup':
+                    levelUpSynth.triggerAttackRelease(["C4", "E4", "G4", "C5"], "4n");
+                    setTimeout(() => levelUpSynth.triggerAttackRelease(["E4", "G4", "C5", "E5"], "2n"), 150);
+                    break;
+            }
+        }
+
+        // 9개의 구멍 생성
+        for (let i = 0; i < NUM_HOLES; i++) {
+            const hole = document.createElement('div');
+            hole.className = 'hole';
+            
+            const moleWrapper = document.createElement('div');
+            moleWrapper.className = 'mole-wrapper';
+            // 모바일/PC 모두 빠르게 반응하도록 pointerdown 이벤트 사용
+            moleWrapper.addEventListener('pointerdown', (e) => hitMole(i, e));
+            
+            const mole = document.createElement('div');
+            mole.className = 'mole';
+            mole.innerText = MOLE_TYPES.NORMAL.emoji;
+
+            moleWrapper.appendChild(mole);
+            hole.appendChild(moleWrapper);
+            board.appendChild(hole);
+
+            holes.push({
+                wrapper: moleWrapper,
+                mole: mole,
+                active: false,
+                typeObj: null,
+                timeoutId: null
+            });
+        }
+
+        async function startGame() {
+            // 오디오 컨텍스트 시작 (브라우저 정책상 사용자 인터랙션 필요)
+            await Tone.start();
+            initAudio();
+
+            // 초기화
+            score = 0;
+            timeLeft = 30;
+            level = 1;
+            isPlaying = true;
+            activeMoles = [];
+            
+            updateUI();
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+
+            // 모든 구멍 초기화
+            holes.forEach((h, idx) => clearMole(idx));
+
+            // 타이머 시작
+            countdownTimer = setInterval(() => {
+                timeLeft--;
+                timeDisplay.innerText = timeLeft;
+                if (timeLeft <= 0) endGame();
+            }, 1000);
+
+            // 두더지 스폰 루프 시작
+            scheduleNextSpawn();
+        }
+
+        function scheduleNextSpawn() {
+            if (!isPlaying) return;
+
+            const config = LEVEL_CONFIG[level];
+            
+            // 현재 활성화된 두더지가 레벨별 최대 마리수보다 적으면 추가 스폰
+            if (activeMoles.length < config.maxMoles) {
+                spawnMole();
+            }
+
+            // 다음 스폰 예약 (레벨에 따른 스폰 속도)
+            spawnTimer = setTimeout(scheduleNextSpawn, config.spawnRate);
+        }
+
+        function spawnMole() {
+            // 비어있는 구멍 찾기
+            const emptyHoleIndices = holes
+                .map((h, idx) => h.active ? -1 : idx)
+                .filter(idx => idx !== -1);
+
+            if (emptyHoleIndices.length === 0) return;
+
+            // 랜덤 구멍 선택
+            const randomIdx = emptyHoleIndices[Math.floor(Math.random() * emptyHoleIndices.length)];
+            const holeData = holes[randomIdx];
+
+            // 랜덤 두더지 타입 결정
+            const rand = Math.random();
+            let selectedType = MOLE_TYPES.NORMAL;
+            if (rand < MOLE_TYPES.BOMB.prob) {
+                selectedType = MOLE_TYPES.BOMB;
+            } else if (rand < MOLE_TYPES.BOMB.prob + MOLE_TYPES.GOLD.prob) {
+                selectedType = MOLE_TYPES.GOLD;
+            }
+
+            // 두더지 세팅 및 팝업
+            holeData.active = true;
+            holeData.typeObj = selectedType;
+            holeData.mole.innerText = selectedType.emoji;
+            holeData.wrapper.classList.add('up');
+            activeMoles.push(randomIdx);
+
+            // 설정된 시간(stayTime) 후 자동으로 숨기기
+            holeData.timeoutId = setTimeout(() => {
+                clearMole(randomIdx);
+            }, LEVEL_CONFIG[level].stayTime);
+        }
+
+        function clearMole(index) {
+            const holeData = holes[index];
+            if (!holeData.active) return;
+
+            holeData.wrapper.classList.remove('up');
+            holeData.active = false;
+            if (holeData.timeoutId) clearTimeout(holeData.timeoutId);
+            
+            // 활성 목록에서 제거
+            activeMoles = activeMoles.filter(idx => idx !== index);
+        }
+
+        function hitMole(index, event) {
+            event.preventDefault(); // 더블탭 줌 등 기본 터치 동작 방지 방지
+            
+            const holeData = holes[index];
+            if (!isPlaying || !holeData.active) return;
+
+            const type = holeData.typeObj;
+
+            // 점수 적용 (0점 이하로 내려가지 않게)
+            score += type.points;
+            if (score < 0) score = 0; 
+            
+            // 사운드 및 이펙트
+            playSound(type.type);
+            showHitEffect(event.clientX, event.clientY, type.points > 0 ? `+${type.points}` : `${type.points}`, type.color);
+
+            // 맞은 즉시 두더지 숨기기
+            clearMole(index);
+            updateUI();
+            checkLevelUp();
+        }
+
+        function showHitEffect(x, y, text, colorClass) {
+            const effect = document.createElement('div');
+            effect.className = `hit-effect ${colorClass}`;
+            effect.innerText = text;
+            effect.style.left = `${x}px`;
+            effect.style.top = `${y}px`;
+            effectContainer.appendChild(effect);
+
+            // 애니메이션 끝나면 제거
+            setTimeout(() => effect.remove(), 600);
+        }
+
+        function checkLevelUp() {
+            // 현재 점수에 기반한 목표 레벨 계산 (최대 MAX_LEVEL)
+            const targetLevel = Math.min(MAX_LEVEL, Math.floor(score / SCORE_PER_LEVEL) + 1);
+
+            if (targetLevel > level) {
+                level = targetLevel;
+                playSound('levelup');
+                
+                // 보너스 시간 5초 추가 (레벨 10 도달 시 제외)
+                if (level < MAX_LEVEL) {
+                    timeLeft += 5; 
+                }
+                updateUI();
+
+                // 화면 정중앙 레벨업 팝업 효과
+                const levelUpMsg = document.createElement('div');
+                levelUpMsg.className = 'level-up-effect';
+                levelUpMsg.innerHTML = `레벨 ${level} 달성!<br><span class="text-2xl text-white">+5초 보너스!</span>`;
+                effectContainer.appendChild(levelUpMsg);
+                setTimeout(() => levelUpMsg.remove(), 2000);
+            }
+        }
+
+        function updateUI() {
+            scoreDisplay.innerText = score;
+            levelDisplay.innerText = level;
+            timeDisplay.innerText = timeLeft;
+        }
+
+        function endGame() {
+            isPlaying = false;
+            clearInterval(countdownTimer);
+            clearTimeout(spawnTimer);
+            
+            // 남은 두더지 모두 숨기기
+            holes.forEach((h, idx) => clearMole(idx));
+
+            // 결과 화면 업데이트 및 표시
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('final-level').innerText = level;
+            gameOverScreen.classList.remove('hidden');
+        }
+
+        // 버튼 이벤트 리스너 등록
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+
+    </script>
+</body>
+</html>
